@@ -70,12 +70,12 @@ function todaysMinutes(){return state.logs.filter(l=>l.date===today()).reduce((s
 function elapsed(){const t=state.timer;return t ? t.accum+(t.running ? Math.max(0,Date.now()-t.started):0) : 0;}
 function toast(text){const box=$('#toast');box.textContent=text;box.classList.add('visible');clearTimeout(toast.timeout);toast.timeout=setTimeout(()=>box.classList.remove('visible'),3400);}
 function render(){
- page=location.hash==='#gantt'?'gantt':location.hash==='#updates'?'updates':location.hash==='#review'?'review':'today';
+ page=location.hash==='#receivables'?'receivables':location.hash==='#gantt'?'gantt':location.hash==='#updates'?'updates':location.hash==='#review'?'review':'today';
  $$('#modal form').forEach(f=>f.noValidate=false);
  $$('.main-nav a').forEach(a=>{a.classList.toggle('active',a.dataset.nav===page);if(a.dataset.nav===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
  $('#main').className=page==='gantt'?'gantt-main':'';
- $('#main').innerHTML=migrationBanner()+(page==='gantt'?ganttView():page==='updates'?updatesView():page==='review'?migrationView():todayView());
- bindMain(); bindMigration(); updateTimer();
+ $('#main').innerHTML=migrationBanner()+(page==='receivables'?receivablesView():page==='gantt'?ganttView():page==='updates'?updatesView():page==='review'?migrationView():todayView());
+ bindMain(); bindMigration(); if(page==='receivables')bindReceivables(); updateTimer();
 }
 function todayView(){
  const d=today(),dateParts=d.split('-'),one=state.oneThings[d]&&(!state.oneThings[d].taskId||DeskProjects.taskActive(state,task(state.oneThings[d].taskId)))?state.oneThings[d]:null,list=state.todos.filter(t=>t.date===d&&DeskProjects.todoActive(state,t)),finished=list.filter(t=>t.done).length;
