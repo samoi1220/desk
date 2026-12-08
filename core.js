@@ -24,6 +24,7 @@ function validate(s){
  if(s.timer){const t=s.timer;if(!td.has(t.todoId)||(t.taskId&&!ts.has(t.taskId))||!num(t.accum)||!num(t.started)||typeof t.running!=='boolean'||!date(t.date)||!str(t.name))fail('計時器');}
  if(!s.ui||!Array.isArray(s.ui.expanded)||!s.ui.expanded.every(id)||!['period','week','all'].includes(s.ui.filter)||!['manual','deadline','start'].includes(s.ui.sort))fail('畫面設定');
  if(s.migration){if(Object.values(s.migration.summary||{}).some(v=>!num(v)))fail('核對統計');for(const r of s.migration.projects||[]){if(!num(r.bars)||!num(r.rawHours)||Object.values(r.dates||{}).some(v=>v&&!date(v)))fail('核對日期');}if(!s.migration.summary||!Array.isArray(s.migration.projects))fail('核對資料');for(const r of s.migration.projects)if(!id(r.projectId)||!ps.has(r.projectId)||!Array.isArray(r.candidates)||!Array.isArray(r.issues)||!r.dates)fail('核對案件');}
+ if(root.DeskReceivables)root.DeskReceivables.validateState(s);
  return clone(s);
 }
 function payload(s){const copy=validate(s);copy.ui=empty().ui;return JSON.stringify(copy);}
