@@ -1,21 +1,20 @@
 /* Read-only adapter for design-dashboard/src/lib/firebase.ts, commit 55b6ffe.
- * No receipt writes, authentication changes, bank details, or financial cache on disk.
+ * No receipt writes, bank details, or financial cache on disk. Auth uses the billing project.
  */
 (function(root){
 'use strict';
 const BASE='https://firestore.googleapis.com/v1/projects/dashboard-d5fe5/databases/(default)/documents/';
-const KEY='AIzaSyD8OUNkH1D9znUlMff1bKn_3VoeS9YPoTM'; // Existing public Firebase web configuration.
 const FIELDS={projects:['name','clientName','clientOrg','type','status','totalAmount','paidAmount','startDate','contractNumber','paymentTerms'],payments:['projectId','amount','paymentDate','paymentType']};
 const round=v=>Math.round(v*100)/100;
 function amount(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12&&Math.abs(v*100-Math.round(v*100))<=Number.EPSILON*Math.max(1,Math.abs(v*100))*2;}
 function scalar(v){if(!v||typeof v!=='object')return undefined;if('stringValue'in v)return v.stringValue;if('integerValue'in v)return Number(v.integerValue);if('doubleValue'in v)return v.doubleValue;if('timestampValue'in v)return v.timestampValue;return undefined;}
-async function list(collection,fetcher,signal){
+async function list(collection,fetcher,signal,idToken){
  const result=[],seen=new Set();let token='';
  for(let n=0;n<100;n++){
-  const url=new URL(BASE+collection);url.searchParams.set('key',KEY);url.searchParams.set('pageSize','500');
+  const url=new URL(BASE+collection);url.searchParams.set('pageSize','500');
   for(const field of FIELDS[collection])url.searchParams.append('mask.fieldPaths',field);
   if(token)url.searchParams.set('pageToken',token);
-  const response=await fetcher(url.href,{method:'GET',credentials:'omit',cache:'no-store',signal});
+  const response=await fetcher(url.href,{method:'GET',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+idToken},signal});
   if(!response.ok){const e=Error(response.status===403||response.status===401?'帳單讀取權限不足，請在原帳單確認存取設定。':'帳單暫時無法讀取，請稍後重新整理。');e.status=response.status;throw e;}
   const body=await response.json();if(body.error||body.documents&&!Array.isArray(body.documents))throw Error('帳單回傳格式無法辨識。');
   for(const doc of body.documents||[]){
@@ -38,9 +37,11 @@ function reconcile(projects,payments,observedAt){
  }
  return byId;
 }
-async function read(fetcher=root.fetch){
+async function read(fetcher=root.fetch,getToken=()=>root.DeskBillingAuth?.getToken()){
+ const idToken=await getToken();
+ if(typeof idToken!=='string'||!idToken.trim())throw Error('請先登入帳單，才能讀取收款。');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
- try{const [projects,payments]=await Promise.all([list('projects',fetcher,controller.signal),list('payments',fetcher,controller.signal)]);return reconcile(projects,payments,new Date().toISOString());}
+ try{const [projects,payments]=await Promise.all([list('projects',fetcher,controller.signal,idToken),list('payments',fetcher,controller.signal,idToken)]);return reconcile(projects,payments,new Date().toISOString());}
  catch(e){if(e.name==='AbortError')throw Error('帳單讀取逾時，請確認網路後再試。');throw e;}finally{clearTimeout(timer);controller.abort();}
 }
 root.DeskBillingReader={read,reconcile,amount};

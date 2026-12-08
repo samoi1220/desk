@@ -10,17 +10,19 @@ let arFilter='all',arSearch='',arShowClosed=false;
 // Financial snapshots stay in memory and are cleared when access is locked.
 const arLedgerById=Object.create(null);
 let arBillingLoading=false,arBillingError='',arBillingUpdated='',arLastAttempt=0,arSession=0;
+function arAuth(){return window.DeskBillingAuth?.status()||{signedIn:false,checking:true,busy:false,error:''};}
 function arClearLedger(){for(const id of Object.keys(arLedgerById))delete arLedgerById[id];arBillingUpdated='';}
 async function arRefreshBilling(){
- if(!deskUnlocked||arBillingLoading||SYNC_TEST)return;
+ if(!deskUnlocked||arBillingLoading||SYNC_TEST||!arAuth().signedIn)return;
  const session=arSession;arBillingLoading=true;arBillingError='';arLastAttempt=Date.now();
  if(page==='receivables')render();
  try{const data=await DeskBillingReader.read();if(session!==arSession||!deskUnlocked)return;arClearLedger();Object.assign(arLedgerById,data);arBillingUpdated=new Date().toISOString();}
  catch(e){if(session!==arSession)return;arClearLedger();arBillingError=e.name==='TypeError'?'無法連接帳單，請確認網路後重試。':e.message||'帳單讀取失敗，請確認網路後重試。';}
  finally{if(session===arSession){arBillingLoading=false;if(page==='receivables')render();}}
 }
-function arBillingNote(){return SYNC_TEST?'測試模式：不連接正式帳單。':arBillingLoading?'正在讀取帳單收款紀錄…':arBillingError|| (arBillingUpdated?'帳單更新：'+new Date(arBillingUpdated).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'。實際收款請在設計接案帳單登記。':'尚未讀取帳單。連線後可顯示案件金額與收款明細。');}
-window.addEventListener('desk-state',()=>{if(!deskUnlocked){arSession++;arClearLedger();arBillingLoading=false;arBillingError='';arLastAttempt=0;}});
+function arBillingNote(){return SYNC_TEST?'測試模式：不連接正式帳單。':arAuth().error?arAuth().error:!arAuth().signedIn?(arAuth().checking?'確認帳單登入狀態中…':'請使用工作室的 Google 帳號登入帳單，顯示案件金額與收款明細。'):arBillingLoading?'正在讀取帳單收款紀錄…':arBillingError|| (arBillingUpdated?'帳單更新：'+new Date(arBillingUpdated).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'。實際收款請在設計接案帳單登記。':'尚未讀取帳單。連線後可顯示案件金額與收款明細。');}
+window.addEventListener('desk-state',()=>{if(!deskUnlocked){arSession++;arClearLedger();arBillingLoading=false;arBillingError='';arLastAttempt=0;window.DeskBillingAuth?.logout();}});
+window.addEventListener('billing-auth-state',()=>{if(!arAuth().signedIn){arSession++;arClearLedger();arBillingLoading=false;arLastAttempt=0;}if(page==='receivables'&&deskUnlocked){render();if(arAuth().signedIn&&!arBillingLoading)arRefreshBilling();}});
 window.addEventListener('focus',()=>{if(page==='receivables'&&Date.now()-arLastAttempt>15000)arRefreshBilling();});
 window.addEventListener('offline',()=>{arSession++;arClearLedger();arBillingLoading=false;arBillingError='離線中，金額暫不顯示。追蹤內容仍可儲存於此裝置。';if(page==='receivables')render();});
 window.addEventListener('online',()=>{if(page==='receivables')arRefreshBilling();});
@@ -45,7 +47,7 @@ function receivablesView(){
  return `<section class="ar-page" aria-labelledby="ar-heading"><div class="page-heading"><div><div class="eyebrow">案件管理</div><h1 id="ar-heading">案件與收款</h1><p>掌握每個案件做到哪裡，以及下一筆款項。</p></div><button class="btn primary" data-action="new-project">${icon('plus')}新增案件</button></div>
  <div class="ar-summary"><div><span>已確定案件・未收餘額</span><strong>${sum.unpaid===null?'待核對':arMoney(sum.unpaid)}</strong><small>${sum.missing?`${sum.missing} 案尚未取得帳單金額`:sum.confirmed?`${sum.confirmed} 案已確定合作`:'先確認案件合作狀態'}</small></div><div><span>報價待回簽</span><strong>${sum.unsigned} <em>件</em></strong><small>製作中也持續追蹤</small></div><div><span>需要追蹤</span><strong>${sum.follow} <em>件</em></strong><small>已到追蹤日或付款核對日</small></div></div>
  <p class="ar-note">${esc(arBillingNote())}</p>
- <div class="ar-toolbar"><div class="heading-actions"><button class="btn small" id="ar-refresh" ${arBillingLoading||SYNC_TEST?'disabled':''}>重新整理收款</button><button class="btn small" id="ar-link" ${!arBillingUpdated?'disabled':''}>連結帳單案件</button></div><span class="small-label">${arBillingUpdated?Object.keys(arLedgerById).filter(id=>!all.some(r=>DeskReceivables.billingId(r.project)===id)).length+' 個帳單案件尚未連結':'尚未取得帳單清單'}</span></div>
+ <div class="ar-toolbar"><div class="heading-actions"><button class="btn small" id="ar-billing-auth" ${arAuth().busy||arAuth().checking||SYNC_TEST?'disabled':''}>${arAuth().busy?'登入中…':arAuth().signedIn?'登出帳單':'登入帳單收款'}</button><button class="btn small" id="ar-refresh" ${arBillingLoading||SYNC_TEST||!arAuth().signedIn?'disabled':''}>重新整理收款</button><button class="btn small" id="ar-link" ${!arBillingUpdated?'disabled':''}>連結帳單案件</button></div><span class="small-label">${arBillingUpdated?Object.keys(arLedgerById).filter(id=>!all.some(r=>DeskReceivables.billingId(r.project)===id)).length+' 個帳單案件尚未連結':'尚未取得帳單清單'}</span></div>
  <div class="ar-toolbar"><div class="ar-filters" aria-label="案件篩選">${[['all','全部'],['sign','待回簽'],['bill','可請款'],['pay','已請款'],['follow','需追蹤'],['check','待確認']].map(([v,label])=>`<button type="button" data-ar-filter="${v}" aria-pressed="${arFilter===v}">${label}</button>`).join('')}</div><label class="field">搜尋案件或客戶<input type="search" id="ar-search" value="${esc(arSearch)}" maxlength="120" placeholder="案件、客戶、報價單號"></label></div>
  <div class="ar-toolbar"><span id="ar-count" class="small-label" role="status"></span><label class="ar-check"><input type="checkbox" id="ar-closed" ${arShowClosed?'checked':''}>顯示已結清與未合作案件</label></div>
  <div class="ar-tablehead" aria-hidden="true"><span>案件</span><span>製作進度</span><span>報價回簽</span><span>收款與請款</span><span>下一步</span></div><div id="ar-list" class="ar-list">${arList()}</div><p class="ar-note">已結案但尚未確認收款的案件，會繼續保留在清單中。上方統計為全部案件，不隨篩選改變。</p></section>`;
@@ -55,8 +57,9 @@ function arList(){return arVisible().map(r=>{
  return `<article class="ar-row" aria-label="${esc(p.name)}"><div><button class="ar-name" data-ar-detail="${esc(p.id)}">${esc(p.name)}</button><small>${esc(p.client||p.company||'客戶待補充')}</small>${r.cancelled?'<small>未合作／已取消</small>':''}</div><div><span class="ar-mobile-label">製作進度</span><span class="ar-tag">${esc(r.stage)}</span><small>${esc(r.current)}</small><small>${r.done} / ${r.tasks.length} 項任務完成${p.deadline?'・交期 '+esc(shortDate(p.deadline)):''}</small></div><div><span class="ar-mobile-label">報價回簽</span><span class="ar-tag ${r.unsigned?'wait':''}">${arLabels.quoteStatus[a.quoteStatus]}</span><small>${arLabels.agreement[a.agreement]}</small></div><div><span class="ar-mobile-label">收款與請款</span><span class="ar-money">${arMoney(r.remaining)}</span><small>${r.duplicate?'重複連結・請核對':r.ledger?'未收餘額':arLedgerById[DeskReceivables.billingId(p)]?.issue?'金額有差異・請核對':!DeskReceivables.billingId(p)?'尚未連結帳單':'帳單待讀取或核對'}</small><small>${r.remaining===0?'已結清':r.ready?'有款項可請款':r.sent?'已請款・待核對收款':'請款進度待確認'}</small></div><div class="ar-next"><span class="ar-mobile-label">下一步</span>${esc(arReminder(r))}${a.followOn?`<small>追蹤日 ${esc(a.followOn)}</small>`:''}<small><button class="text-btn" data-ar-edit="${esc(p.id)}">編輯追蹤</button></small></div></article>`;
  }).join('')||'<div class="empty">沒有符合條件的案件。可調整篩選，或新增案件。</div>';}
 function bindReceivables(){
+ $('#ar-billing-auth').onclick=()=>{if(!deskUnlocked)return;arAuth().signedIn?window.DeskBillingAuth.logout():window.DeskBillingAuth.login();};
  $('#ar-refresh').onclick=arRefreshBilling;$('#ar-link').onclick=arLink;
- if(!SYNC_TEST&&deskUnlocked&&!arBillingLoading&&Date.now()-arLastAttempt>60000)queueMicrotask(arRefreshBilling);
+ if(!SYNC_TEST&&deskUnlocked&&arAuth().signedIn&&!arBillingLoading&&Date.now()-arLastAttempt>60000)queueMicrotask(arRefreshBilling);
  const refresh=()=>{$('#ar-list').innerHTML=arList();$('#ar-count').textContent=`${arVisible().length} 件案件`;bindArRows();};
  $$('[data-ar-filter]').forEach(b=>b.onclick=()=>{arFilter=b.dataset.arFilter;$$('[data-ar-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh();});
  $('#ar-search').oninput=e=>{arSearch=e.target.value;refresh();};
